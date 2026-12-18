@@ -1,10 +1,30 @@
 {
   "version": "1.2",
   "fileKey": "ExampleFigmaFileKey",
-  "skip": ["2:2"],
+  "skip": [
+    "2:2"
+  ],
   "pages": [
-    { "id": "1:1", "title": "【自选】示例需求" },
-    { "id": "1:2", "title": "示例需求", "folder": "行情" },
-    { "id": "2:2", "title": "示例暂缓项" }
+    {
+      "id": "1:1",
+      "title": "【自选】示例需求",
+      "sections": [
+        {
+          "heading": "需求原文",
+          "paragraphs": [
+            "登录用户可以收藏当前分组。分组为空时，隐藏收藏入口。"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "1:2",
+      "title": "示例链接页",
+      "folder": "行情"
+    },
+    {
+      "id": "2:2",
+      "title": "示例暂缓项"
+    }
   ]
 }
