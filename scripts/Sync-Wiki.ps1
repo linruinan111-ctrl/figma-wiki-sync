@@ -1,6 +1,7 @@
 ﻿[CmdletBinding()]
 param(
     [switch]$CheckConnection,
+    [string]$WikiPageUrl,
     [string]$DiscoverFromPageId,
     [switch]$ReplaceManagedContent,
     [string]$ManifestPath,
@@ -15,7 +16,26 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (!$ConfigPath) { $ConfigPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'config.local.json' }
 if ($ManifestPath -and !$ReportPath) { $ReportPath = [IO.Path]::ChangeExtension($ManifestPath, '.wiki-results.csv') }
-$config = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$createConfig = $WikiPageUrl -and !(Test-Path -LiteralPath $ConfigPath)
+if ($WikiPageUrl) {
+    $destinationUri = [uri]$WikiPageUrl
+    if ($ManifestPath -or $DiscoverFromPageId -or !$destinationUri.IsAbsoluteUri -or
+        $destinationUri.Scheme -ne 'https' -or $destinationUri.UserInfo -or
+        $destinationUri.AbsolutePath -notmatch '/pages/viewpage\.action$' -or
+        $destinationUri.Query -notmatch '(?:^\?|&)pageId=(\d+)(?:&|$)') {
+        throw 'Setup expects the canonical HTTPS Wiki page URL with pageId.'
+    }
+    $DiscoverFromPageId = $Matches[1]
+    $destinationBase = $destinationUri.GetLeftPart([UriPartial]::Path) -replace '/pages/viewpage\.action$', ''
+}
+$config = if ($createConfig) {
+    [pscustomobject]@{ baseUrl = $destinationBase; spaceKey = ''; folders = [pscustomobject]@{} }
+} else {
+    Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+}
+if ($WikiPageUrl -and $config.baseUrl.TrimEnd('/') -ine $destinationBase) {
+    throw 'The Wiki URL differs from this configuration. Use a separate -ConfigPath for that instance.'
+}
 $baseUri = [uri]$config.baseUrl
 if (!$baseUri.IsAbsoluteUri -or $baseUri.Scheme -ne 'https' -or $baseUri.UserInfo -or $baseUri.Query -or $baseUri.Fragment) {
     throw 'config.baseUrl must be an HTTPS Confluence base URL.'
@@ -23,7 +43,7 @@ if (!$baseUri.IsAbsoluteUri -or $baseUri.Scheme -ne 'https' -or $baseUri.UserInf
 $wiki = $baseUri.AbsoluteUri.TrimEnd('/')
 $credentialTarget = "Codex/Confluence/$($baseUri.Authority)$($baseUri.AbsolutePath.TrimEnd('/'))/PAT"
 $space = [string]$config.spaceKey
-if ((!$DiscoverFromPageId -or $space) -and $space -notmatch '^[A-Za-z0-9_~-]+$') { throw 'Invalid Confluence space key.' }
+if ((!$DiscoverFromPageId -or ($space -and !$WikiPageUrl)) -and $space -notmatch '^[A-Za-z0-9_~-]+$') { throw 'Invalid Confluence space key.' }
 $parents = @{}
 foreach ($folder in $config.folders.PSObject.Properties) {
     if ([string]$folder.Value -notmatch '^\d+$') { throw "Invalid parent page ID for $($folder.Name)." }
@@ -43,8 +63,15 @@ $entries = @()
 $targetParents = @($parents.Values | Sort-Object -Unique)
 if (!$setupOnly) {
     $manifest = Get-Content -LiteralPath $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($manifest.version -notmatch '^\d+(\.\d+)+$' -or $manifest.fileKey -notmatch '^[a-zA-Z0-9]+$') {
-        throw 'The manifest needs a valid version and Figma file key.'
+    $release = if ($manifest.PSObject.Properties['version']) { [string]$manifest.version } else { '' }
+    if (($release -and $release -notmatch '^\d+(\.\d+)+$') -or $manifest.fileKey -notmatch '^[a-zA-Z0-9]+$') {
+        throw 'The manifest needs a Figma file key and, for release sync, a valid version.'
+    }
+    $sourceType = if ($manifest.PSObject.Properties['sourceType']) { [string]$manifest.sourceType } else { 'design' }
+    if ($sourceType -notin @('design','board','slides','proto')) { throw 'Unsupported Figma link type.' }
+    if ($manifest.PSObject.Properties['spaceKey']) {
+        $space = [string]$manifest.spaceKey
+        if ($space -notmatch '^[A-Za-z0-9_~-]+$') { throw 'Invalid destination Wiki space key.' }
     }
     $entries = foreach ($page in $manifest.pages) {
         if ($page.id -notmatch '^\d+:\d+$' -or [string]::IsNullOrWhiteSpace($page.title)) {
@@ -52,9 +79,20 @@ if (!$setupOnly) {
         }
         $parent = ''
         $state = 'Needs folder'
+        $destination = $(if ($page.PSObject.Properties['wikiPageId']) { [string]$page.wikiPageId })
         $title = $page.title.Trim()
         if ($title -match '^-{3,}.*-{3,}$' -or ($manifest.PSObject.Properties['skip'] -and $manifest.skip -contains $page.id)) {
             $state = 'Skipped'
+        } elseif ($destination) {
+            if ($destination -notmatch '^\d+$' -or !$page.PSObject.Properties['sections'] -or
+                $page.PSObject.Properties['parentId'] -or $page.PSObject.Properties['folder']) {
+                throw 'An existing destination needs a numeric wikiPageId and sections, without parentId or folder.'
+            }
+            $state = 'Pending check'
+        } elseif ($page.PSObject.Properties['parentId']) {
+            $parent = [string]$page.parentId
+            if ($parent -notmatch '^\d+$') { throw 'Invalid destination parentId.' }
+            $state = 'Pending check'
         } elseif ($page.PSObject.Properties['folder']) {
             if (!$page.folder -or !$parents.ContainsKey($page.folder)) {
                 throw "Unknown Wiki folder for Figma page $($page.id)."
@@ -68,10 +106,11 @@ if (!$setupOnly) {
         $node = $page.id.Replace(':', '-')
         [pscustomobject]@{
             Status = $state
-            Title = "【$($manifest.version)】$title"
+            Title = $(if ($release) { "【$release】$title" } else { $title })
             FigmaPageId = $page.id
-            FigmaUrl = "https://www.figma.com/design/$($manifest.fileKey)/V$($manifest.version)?node-id=$node"
+            FigmaUrl = $(if ($release -and $sourceType -eq 'design') { "https://www.figma.com/design/$($manifest.fileKey)/V${release}?node-id=$node" } else { "https://www.figma.com/$sourceType/$($manifest.fileKey)/wiki?node-id=$node" })
             ParentId = $parent
+            Destination = $destination
             WikiUrl = ''
             WikiVersion = ''
             ExpectedVersion = $(if ($page.PSObject.Properties['expectedVersion']) { $page.expectedVersion })
@@ -84,8 +123,8 @@ if (!$setupOnly) {
     if ($entries | Group-Object Title | Where-Object Count -gt 1) {
         throw 'Duplicate Wiki titles in manifest.'
     }
-    $targetParents = @($entries | Where-Object Status -eq 'Pending check' | Select-Object -ExpandProperty ParentId -Unique)
-    if ($targetParents.Count -eq 0) {
+    $targetParents = @($entries | Where-Object { $_.Status -eq 'Pending check' -and $_.ParentId } | Select-Object -ExpandProperty ParentId -Unique)
+    if (!($entries | Where-Object Status -eq 'Pending check')) {
         throw 'The manifest has no pages with a resolved Wiki folder.'
     }
 }
@@ -138,7 +177,7 @@ function Test-WikiPage($Page, $Entry) {
     $href = [Net.WebUtility]::HtmlDecode($links[0].Groups[1].Value)
     if (![Uri]::TryCreate($href, [UriKind]::Absolute, [ref]$url)) { return $false }
     if ($url.Scheme -ne 'https' -or $url.Host -notin @('www.figma.com', 'figma.com') -or
-        $url.AbsolutePath -cnotmatch "^/design/$($manifest.fileKey)(/|$)") {
+        $url.AbsolutePath -cnotmatch "^/(design|board|slides|proto)/$($manifest.fileKey)(/|$)") {
         return $false
     }
     $node = $Entry.FigmaPageId.Replace(':', '-')
@@ -167,7 +206,7 @@ $token = $null
 try {
     if ($DiscoverFromPageId) {
         $root = Invoke-WikiApi "/rest/api/content/${DiscoverFromPageId}?expand=space"
-        if ($root.id -ne $DiscoverFromPageId -or $root.status -ne 'current' -or ($space -and $root.space.key -ne $space)) {
+        if ($root.id -ne $DiscoverFromPageId -or $root.status -ne 'current' -or ($space -and !$WikiPageUrl -and $root.space.key -ne $space)) {
             throw 'Discovery root does not match the configured Wiki space.'
         }
         $children = @(for ($start = 0; ; ) {
@@ -188,12 +227,20 @@ try {
         }
     }
     if (!$setupOnly) {
-        $versionPages = @(Get-VersionWikiPages)
-        if ($Publish -and !(Find-WikiPage $parentPage.title | Where-Object id -eq $parentPage.id)) {
+        $versionPages = @(if ($release -and ($entries | Where-Object ParentId)) { Get-VersionWikiPages })
+        if ($Publish -and $targetParents.Count -and !(Find-WikiPage $parentPage.title | Where-Object id -eq $parentPage.id)) {
             throw 'Exact-title lookup did not return the known Wiki page.'
         }
         foreach ($entry in $entries) {
             if ($entry.Status -ne 'Pending check') { continue }
+            if ($entry.Destination) {
+                $entry.WikiUrl = "$wiki/pages/viewpage.action?pageId=$($entry.Destination)"
+                try { $entry.Status = Add-ToExistingWikiPage $entry } catch {
+                    $entry.Status = 'Content write unverified'
+                    $entry.Reason = $_.Exception.Message
+                }
+                continue
+            }
             $existing = @($versionPages | Where-Object { $_.title -ceq $entry.Title })
             if ($existing.Count -eq 0) { $existing = @(Find-WikiPage $entry.Title) }
             if ($existing.Count -gt 0) {
@@ -249,12 +296,20 @@ try {
     } elseif ($readStoredToken) {
         Write-Host "Used Wiki PAT from Windows Credential Manager: $credentialTarget"
     }
+    if ($createConfig) {
+        $config.spaceKey = $root.space.key
+        $config | ConvertTo-Json -Depth 4 | Out-File -LiteralPath $ConfigPath -Encoding UTF8 -NoClobber
+        Write-Host "Saved local Wiki configuration: $ConfigPath"
+    }
 } finally {
     $headers.Clear()
     if ($readStoredToken) { $PersonalAccessToken.Dispose() }
     if ($ReportPath) { $entries | Select-Object Status,Title,FigmaPageId,FigmaUrl,ParentId,WikiUrl,WikiVersion,Reason | Export-Csv -LiteralPath $ReportPath -NoTypeInformation -Encoding UTF8 }
 }
 $entries | Group-Object Status | Select-Object Count, Name | Format-Table -AutoSize
+
+
+
 
 
 

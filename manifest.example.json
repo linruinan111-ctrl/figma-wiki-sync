@@ -1,30 +1,32 @@
 {
-  "version": "1.2",
   "fileKey": "ExampleFigmaFileKey",
-  "skip": [
-    "2:2"
-  ],
+  "sourceType": "design",
+  "spaceKey": "PRODUCT",
   "pages": [
     {
-      "id": "1:1",
-      "title": "【自选】示例需求",
+      "id": "12:34",
+      "title": "登录流程说明",
+      "parentId": "100001",
       "sections": [
         {
-          "heading": "需求原文",
+          "heading": "交互规则",
           "paragraphs": [
-            "登录用户可以收藏当前分组。分组为空时，隐藏收藏入口。"
+            "登录成功后回到用户之前打开的页面。"
           ]
         }
       ]
     },
     {
-      "id": "1:2",
-      "title": "示例链接页",
-      "folder": "行情"
-    },
-    {
-      "id": "2:2",
-      "title": "示例暂缓项"
+      "id": "56:78",
+      "title": "评审补充",
+      "wikiPageId": "100002",
+      "sections": [
+        {
+          "paragraphs": [
+            "设计评审确认保留键盘操作路径。"
+          ]
+        }
+      ]
     }
   ]
 }

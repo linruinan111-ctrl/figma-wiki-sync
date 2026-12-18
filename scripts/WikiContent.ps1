@@ -143,3 +143,48 @@ function Sync-WikiBody([string]$PageId, $Entry) {
 }
 
 
+
+function Add-ToExistingWikiPage($Entry) {
+    $path = "/rest/api/content/$($Entry.Destination)"
+    $query = "${path}?expand=space,body.storage,body.view,version"
+    $page = Invoke-WikiApi $query
+    if ($page.id -ne $Entry.Destination -or $page.space.key -cne $space -or $page.status -ne 'current') {
+        return 'Destination Wiki page or space does not match'
+    }
+    $Entry.WikiVersion = $page.version.number
+    $href = [Net.WebUtility]::HtmlEncode($Entry.FigmaUrl)
+    $title = [Net.WebUtility]::HtmlEncode($Entry.Title)
+    $heading = "<h2>$title</h2>"
+    $content = $heading + "<p><a href=`"$href`">需求链接</a></p>" + $Entry.Plan.Body.Substring('<h2>Figma 同步内容</h2>'.Length)
+    $original = $page.body.storage.value
+    # A matching source link anywhere in the destination prevents duplicate append.
+    if ($original -match [regex]::Escape($href) -or $original.Contains($heading)) {
+        if ($original.Contains($content) -and (Test-WikiScreenshots $page $Entry.Plan.Files)) {
+            return 'Already published with content'
+        }
+        return 'Existing source or heading needs review'
+    }
+    if (!$Publish) { return 'Ready to append to existing page' }
+    foreach ($name in $Entry.Plan.Files.Keys) {
+        Add-WikiScreenshot $Entry.Destination $name $Entry.Plan.Files[$name]
+    }
+    $payload = @{
+        id = $Entry.Destination
+        type = 'page'
+        title = $page.title
+        version = @{ number = $page.version.number + 1; minorEdit = $true }
+        body = @{ storage = @{ representation = 'storage'; value = $original + $content } }
+    }
+    try { $null = Invoke-WikiApi $path 'Put' $payload } catch {
+        $after = Invoke-WikiApi $query
+        if (!$after.body.storage.value.Contains($content)) { throw }
+    }
+    $after = Invoke-WikiApi $query
+    $Entry.WikiVersion = $after.version.number
+    if ($after.title -cne $page.title -or $after.space.key -cne $space -or
+        !$after.body.storage.value.StartsWith($original,[StringComparison]::Ordinal) -or
+        !$after.body.storage.value.Contains($content) -or !(Test-WikiScreenshots $after $Entry.Plan.Files)) {
+        return 'Append verification needed'
+    }
+    'Appended and verified'
+}
