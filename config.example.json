@@ -1,0 +1,10 @@
+{
+  "baseUrl": "https://wiki.example.com",
+  "spaceKey": "PRODUCT",
+  "folders": {
+    "自选": "100001",
+    "个股": "100002",
+    "行情": "100003",
+    "交易": "100004"
+  }
+}
