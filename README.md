@@ -1,44 +1,66 @@
-# Figma → Wiki 同步助手
+# Figma Wiki Sync
 
-把 Figma 上选中的设计、文案、流程图或评审材料写入 Confluence Data Center。可以在任意指定的 Wiki 父页下新建子页，也可以把一段内容追加到已有 Wiki 页。Codex 负责读源、导出截图、组织内容和确认落点，脚本通过 Wiki REST API 发布并回读。
+面向 Codex 的 Figma → Confluence Data Center 同步工具。它读取指定的设计内容，将正文、关键截图和 Figma 源链接写入 Wiki。可创建子页，也可把内容追加到已有页面。
 
-## 转发给同事
+## 环境与权限
 
-把下面一段交给 Windows 上的 Codex，换成自己的两个链接。
+| 组件 | 要求 |
+| --- | --- |
+| Codex | 可安装用户级 Skill，并启用官方 Figma 插件 |
+| Figma | 当前连接的账号可读取目标文件或选中节点 |
+| Confluence | Data Center 实例启用个人访问令牌（PAT），本机可访问该实例 |
+| 运行环境 | Windows PowerShell。PAT 存储使用 Windows 凭据管理器 |
+| 发布权限 | 目标位置允许创建或编辑页面。发布截图时还需要上传附件权限 |
 
-> 请安装 https://github.com/linruinan111-ctrl/figma-wiki-sync 的 Skill，一步一步帮我连接我自己的工作 Figma 账号、创建我的 Wiki 个人访问令牌并配置本机连接。Figma 用（文件链接）验证，Wiki 用（公司 Wiki 页面链接）验证。然后先停在连接验证结果。
+## 安装
 
-## 第一次使用
+从 GitHub 克隆仓库，或下载 ZIP 并解压。将仓库根目录安装为用户级 Skill，例如放在 `~/.agents/skills/figma-wiki-sync`，确认 `SKILL.md` 直接位于该目录中。升级时保留本机的 `config.local.json`。开启新的 Codex 会话，调用 `$figma-wiki-sync`。 [Codex Skill 安装文档](https://developers.openai.com/api/reference/cli)
 
-1. **安装 Skill。** 把仓库链接发给 Codex，由 Codex 下载和安装。也可以下载 ZIP 后把整个文件夹交给 Codex。手动安装时，可把目录放到用户级 `~/.agents/skills/figma-wiki-sync`。已有安装升级时保留本机的 `config.local.json`，随后新开会话并调用 `$figma-wiki-sync`。 [Codex Skill 安装说明](https://developers.openai.com/api/reference/cli)
-2. **连接自己的 Figma。** Codex 会检查官方 Figma 插件。有连接就试读你提供的文件；需要授权时，它会带你打开连接入口，由你登录工作账号，完成 Figma 的 OAuth 或公司 SSO。看到 Codex 报出实际读取的文件或节点以后再继续。
-3. **创建自己的 Wiki PAT。** PAT 是 Confluence 发给你的个人 API 钥匙，沿用你在 Wiki 的权限。Codex 会带你到 Wiki 的 **头像 → 设置 → 个人访问令牌 → 创建令牌**，可以用 “Codex Figma Wiki” 做名字。由你在 Wiki 确认创建和复制一次性令牌，然后直接粘到本机 PowerShell 的隐藏输入提示。令牌保存在当前 Windows 用户的凭据管理器，有效期内自动复用。 [Confluence PAT 文档](https://confluence.atlassian.com/enterprise/using-personal-access-tokens-1026032365.html)
-4. **验证 Wiki API。** Codex 从你给的 Wiki 页面链接识别公司实例和空间，验证能读取目标页，并保存本机配置。首次设置只读取 Wiki。正式发布还需要目标页的创建或编辑权限，以及适用时的附件上传权限。换 Windows 用户或电脑时重复一次，令牌到期时只更新凭据。
+## 首次配置
 
-## 日常怎么说
+1. **连接 Figma。** 在 Codex 中启用 Figma 插件，使用有目标文件访问权限的账号完成授权。用一个实际的 Figma 文件或节点链接验证读取权限。
+2. **创建 Wiki PAT。** 在 Confluence 中依次打开 **头像 → 设置 → 个人访问令牌 → 创建令牌**。PAT 继承当前账号的 Wiki 权限。创建后将令牌粘贴到本机 PowerShell 的隐藏输入提示。 [Atlassian PAT 文档](https://confluence.atlassian.com/enterprise/using-personal-access-tokens-1026032365.html)
+3. **验证连接。** 向 Skill 提供一个带 `pageId` 的 Wiki 页面链接。脚本从链接识别实例，读取目标页与空间，验证成功后保存本机配置和凭据。首次配置只读，不会创建 Wiki 页面。
 
-- `$figma-wiki-sync` 把这个 Frame（Figma 链接）里的交互说明和三个界面状态，作为子页发布到（Wiki 父页链接）。
-- `$figma-wiki-sync` 把这块 FigJam 的流程图和结论追加到（已有 Wiki 页面链接），保留原页面正文。
-- `$figma-wiki-sync` 把这个文件里经我选中的几个 Page 放到以下 Wiki 部分。先预览，列出找不到目录的项。
-
-每次可以换文件、换 Wiki 目标、换发布方式。批量发版仍支持版本化标题和常用分类映射。成品通常包括「需求链接」、所选文字和关键图片，UX 说明可跟在对应图后。
-
-## 手动运行
-
-在 Skill 根目录运行。把示例换成实际 Wiki 的 HTTPS 页面直链，URL 需包含 `pageId`。使用短链或路径标题时，先在 Wiki 打开页面并取得标准页面链接。
+也可在 Skill 根目录直接运行：
 
 ```powershell
-# 识别部门 Wiki，验证并保存 PAT 与本机配置
 & ./scripts/Sync-Wiki.ps1 -WikiPageUrl 'https://wiki.example.com/pages/viewpage.action?pageId=100000' -StorePersonalAccessToken
-
-# 验证已经保存的连接
 & ./scripts/Sync-Wiki.ps1 -CheckConnection
+```
 
-# 对同一份清单预演、发布和回读
+后续运行会复用当前 Windows 用户的 PAT。令牌到期时，创建新令牌并以 `-CheckConnection -StorePersonalAccessToken` 更新本机凭据。Wiki 地址和目录映射保存在 `config.local.json`，令牌保存在凭据管理器。
+
+## 同步内容
+
+在 Codex 调用 `$figma-wiki-sync`，指定 Figma 来源、Wiki 目标和写入方式。来源可以是设计 Page、Frame 或选中节点，也可以是连接器可读取的 FigJam 或 Slides。
+
+| 写入方式 | 目标 | 行为 |
+| --- | --- | --- |
+| 创建子页 | Wiki 父页面 | 在指定父页下创建页面，写入 Figma 链接和所选内容 |
+| 追加正文 | 已有 Wiki 页面 | 在原正文之后加入同步内容，保留现有页面 |
+| 批量发版 | 已配置的分类目录 | 按版本和分类匹配子页，报告冲突及未匹配项 |
+
+正文保留可核对的需求文字。界面样例使用截图，可将 UX 说明放在对应截图下方。已有同步内容发生差异时，脚本会报告冲突。同一份内容重复执行时会先检查目标页。
+
+### 手动预演和发布
+
+每份清单对应一个 Figma 文件。按照 [清单示例](manifest.example.json) 填写 `fileKey` 和节点 ID。新建时指定 `parentId`，追加时指定 `wikiPageId`。可以用 `spaceKey` 选择目标空间。批量发版可按 [配置示例](config.example.json) 设置目录映射，并在清单中增加 `version`。
+
+`sections` 按数组顺序写入。每段可包含 `heading`、`paragraphs` 和一张 `image`。图片使用清单目录下的 PNG 或 JPEG 相对路径。同段的文字出现在截图下方。
+
+```powershell
 & ./scripts/Sync-Wiki.ps1 -ManifestPath 'C:/work/figma-sync.json'
 & ./scripts/Sync-Wiki.ps1 -ManifestPath 'C:/work/figma-sync.json' -Publish
 ```
 
-[清单示例](manifest.example.json) 同时展示向父页建子页、向已有 Wiki 页加入内容。需要批量发版时给清单增加 `version`，需要常用目录映射时按 [配置示例](config.example.json) 在本机增加 `folders`。每个 `sections` 条目可包含标题、原文段落以及一张相对路径的 PNG/JPEG。结果默认写到清单旁的 `.wiki-results.csv`。
+第一条命令只读，第二条发布并回读。默认在清单旁生成 `.wiki-results.csv`，记录页面链接、状态和错误原因。
 
-本仓库只提供可复用代码和示例。公司 Wiki 地址、凭据、Figma 内容和实际发布资料保存在使用者的本机。个人令牌存储目前支持 Windows，Wiki API 面向 Confluence Data Center。
+## 排查
+
+- **Figma 文件打不开**。确认连接的是能访问该文件的账号，再用原链接验证。
+- **Wiki 返回 401 或 403**。401 优先检查 PAT，403 优先检查目标空间与页面权限。
+- **连接超时**。检查本机能否访问公司网络中的 Wiki。
+- **报告内容冲突或待核验**。先打开报告中的 Wiki 链接核对现有正文，再决定是否重试。
+
+仓库只包含 Skill、脚本和示例。实际 Wiki 配置、任务清单和截图保存在本机工作目录。
