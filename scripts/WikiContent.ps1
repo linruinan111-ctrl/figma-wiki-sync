@@ -113,7 +113,8 @@ function Sync-WikiBody([string]$PageId, $Entry) {
     if ($index -ge 0) {
         if (!$ReplaceManagedContent) { return 'Existing synced content differs' }
         if ($Entry.ExpectedVersion -ne $page.version.number) { return 'Wiki version changed or expectedVersion missing' }
-        $html = $html.Substring(0, $index)
+        # Legacy child pages have no end marker; the suffix may include manual edits.
+        return 'Replacement blocked: synced section has no reliable end boundary'
     }
     if ($html -cnotmatch '^\s*<p>\s*<a\b[^>]*>\s*需求链接\s*</a>\s*</p>\s*$') {
         return 'Existing body needs review'
