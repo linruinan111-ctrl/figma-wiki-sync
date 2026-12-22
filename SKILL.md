@@ -18,5 +18,5 @@ description: Guide first-time Figma and Confluence Data Center setup in Codex, i
 - 给定 **Figma 内容 + Wiki 目标 + 动作**。支持 Figma Page、Frame、选中的节点或可由连接器读取的 FigJam 和 Slides。用户要摘出文案或几个状态就只读取所选范围。建立 Figma 读取会话（如工具支持），用真实文件 key、节点 ID 和原始文字，允许按用户要求整理、节选或保留原文。图示使用导出图，同组 UX 说明紧贴图下。
 - 在 [清单](manifest.example.json) 里设置单文件的 fileKey，非设计文件设置 sourceType（design、board、slides 或 proto）。不同 Figma 文件分别建清单。按用户选择，在任意父页下新建用 parentId，追加到已有 Wiki 页用 wikiPageId。不同空间用对应的 spaceKey。所有目标 ID 来自本机 Wiki 配置或实际 API 查验，禁止猜测。只有批量发版需要 version 和长期 folder 路由。
 - sections 按显示顺序写入，可含 heading、paragraphs、image（PNG/JPEG，清单目录下的相对路径）。需要图旁说明时让 image 和该说明处在同一 section。清单与图片放在本机任务目录。内容、权限或落点不明则跳过并说明。
-- 先不带 -Publish 核对目标和冲突。用户要求发布后带 -Publish，复读页面、版本和截图。追加已有页面保留原正文；同内容的安全重试不会重复写入，遇到已有内容差异先核对。如果明确要求替换以子页方式同步的整段，在预演取得 WikiVersion 并填 expectedVersion，用 -ReplaceManagedContent 和 -Publish。其他内容保留并报告。
+- 先不带 -Publish 核对目标和冲突。用户要求发布后带 -Publish，复读页面、版本和截图。追加已有页面保留原正文；同内容的安全重试不会重复写入，遇到已有内容差异先核对。已同步子页没有可靠的同步段落结束边界；即使指定 -ReplaceManagedContent 且 expectedVersion 匹配，也不得自动覆盖有差异的内容。请人工确认并只编辑同步段落，或在用户同意后发布到新子页。
 - 最终给出 Wiki 链接、已核验结果和失败或跳过原因。PAT 继续保留在当前 Windows 用户的凭据管理器。
