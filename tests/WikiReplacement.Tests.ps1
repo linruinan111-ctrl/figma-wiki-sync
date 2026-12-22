@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts/WikiContent.ps1')
 function Test-WikiPage($Page, $Entry) { return $true }
 function Add-WikiScreenshot { throw 'Unexpected attachment write' }
