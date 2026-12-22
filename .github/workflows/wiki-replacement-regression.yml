@@ -1,0 +1,20 @@
+name: Wiki replacement regression
+on:
+  pull_request:
+    paths:
+      - 'scripts/WikiContent.ps1'
+      - 'tests/WikiReplacement.Tests.ps1'
+      - '.github/workflows/wiki-replacement-regression.yml'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Check replacement with a stubbed Wiki client
+        shell: powershell
+        run: ./tests/WikiReplacement.Tests.ps1
